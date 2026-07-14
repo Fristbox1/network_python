@@ -8,17 +8,18 @@
 
 import time
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+import asyncio
+import threading
+from fastapi import FastAPI, Request, HTTPException
 
 app = FastAPI()
 
-ITEMS = [
-    {"id": 1, "name": "Item 1"},
-    {"id": 2, "name": "Item 2"},
-]
+ITEMS: dict[int, dict] = {}
 
+NEXT_ID = 1
 COUNTER = 0
+_counter_lock = threading.Lock()
 
 
 class ItemCreate(BaseModel):
@@ -27,55 +28,65 @@ class ItemCreate(BaseModel):
 
 class ItemUpdate(BaseModel):
     name: str = ""
-    unknown_field: str
 
+def _get_item_or_404(item_id: int) -> dict:
+    item = ITEMS.get(item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Item not found")
+    return item
 
 @app.get("/items")
 def list_items():
-    return {"items": ITEMS}
+    return {"items": list(ITEMS.values())}
 
 
 @app.get("/items/{item_id}")
 def get_item(item_id: int):
-    return ITEMS[item_id]
+    return _get_item_or_404(item_id)
 
 
-@app.post("/items")
+@app.post("/items", status_code=201)
 def create_item(item: ItemCreate):
-    new_id = len(ITEMS) + 1
-    ITEMS.append({"id": new_id, "name": item.name})
-    return {"id": new_id}
+    global NEXT_ID
+    new_item = {"id": NEXT_ID, "name": item.name}
+    ITEMS[NEXT_ID] = new_item
+    NEXT_ID += 1
+    return new_item
 
 
 @app.get("/items/{item_id}/counter")
 def get_counter(item_id: int):
     global COUNTER
-    COUNTER += 1
-    return {"counter": COUNTER}
+    # Проверяем существование item
+    _get_item_or_404(item_id)
+    with _counter_lock:
+        COUNTER += 1
+        current = COUNTER
+    return {"counter": current}
 
 
 @app.put("/items/{item_id}")
 def update_item(item_id: int, update: ItemUpdate):
-    if item_id >= len(ITEMS):
-        return JSONResponse(status_code=200, content={"error": "not found"})
-    ITEMS[item_id] = {"id": item_id, "name": update.name}
-    return ITEMS[item_id]
+    existing = _get_item_or_404(item_id)
+    existing["name"] = update.name
+    return existing
 
 
-@app.delete("/items/{item_id}")
+@app.delete("/items/{item_id}", status_code=204)
 def delete_item(item_id: int):
-    if item_id >= len(ITEMS):
-        return {"error": "not found"}
-    ITEMS.pop(item_id)
-    return {"deleted": True}
+    _get_item_or_404(item_id)  # проверим существование
+    del ITEMS[item_id]
+    return None  # 204 No Content
 
 
 @app.get("/divide")
 def divide(a: int, b: int):
+    if b == 0:
+        raise HTTPException(status_code=400, detail="Division by zero is not allowed")
     return {"result": a / b}
 
 
 @app.get("/slow-sync")
-def slow_sync():
-    time.sleep(0.5)
-    return {"status": "done"}
+async def slow_sync():
+    await asyncio.sleep(1)
+    return {"status": "ok"}
