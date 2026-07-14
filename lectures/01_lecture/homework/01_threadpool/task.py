@@ -16,6 +16,7 @@
 """
 
 from typing import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 
 # ═══════════════════════════════════════════════════════════
@@ -62,7 +63,9 @@ def fetch_all(urls: list[str], max_workers: int = 4) -> list[str]:
         ['data:a', 'data:b', 'data:c']
     """
     # TODO: реализуйте
-    raise NotImplementedError
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        # executor.map сохраняет порядок и применяет fetch_one к каждому url
+        return list(executor.map(fetch_one, urls))
 
 
 # ═══════════════════════════════════════════════════════════
@@ -86,7 +89,22 @@ def fetch_all_with_errors(urls: list[str], max_workers: int = 4) -> list[str | N
         - Для остальных — результат fetch_one()
     """
     # TODO: реализуйте
-    raise NotImplementedError
+    # Вспомогательная функция: для "bad" URL выбрасывает исключение
+    def _fetch_or_fail(url: str) -> str:
+        if "bad" in url:
+            raise ConnectionError(f"Bad URL: {url}")
+        return fetch_one(url)
+
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        # Отправляем все задачи, сохраняя порядок в списке futures
+        futures = [executor.submit(_fetch_or_fail, url) for url in urls]
+        results = []
+        for future in futures:
+            try:
+                results.append(future.result())
+            except Exception:
+                results.append(None)  # перехватываем любую ошибку и возвращаем None
+        return results
 
 
 # ═══════════════════════════════════════════════════════════
@@ -124,4 +142,23 @@ def fetch_all_with_progress(
         # completed[-1] == 3
     """
     # TODO: реализуйте
-    raise NotImplementedError
+    results = []
+    total = len(urls)
+
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        # Отправляем задачи, сохраняем словарь future -> url (для порядка не нужен,
+        # но as_completed требует итерируемый объект)
+        future_to_url = {executor.submit(fetch_one, url): url for url in urls}
+
+        # as_completed возвращает future по мере их завершения
+        for future in as_completed(future_to_url):
+            try:
+                result = future.result()
+            except Exception:
+                # По условию ошибок нет, но на всякий случай вернём None
+                result = None
+            results.append(result)
+            if progress_callback is not None:
+                progress_callback(len(results), total)  # вызываем колбэк с прогрессом
+
+    return results  # результаты в порядке завершения

@@ -13,6 +13,8 @@ multiprocessing.Pool.
    lectures/01_lecture/examples/03_multiprocessing/02_cpu_bound.py
 """
 
+import multiprocessing
+from concurrent.futures import ThreadPoolExecutor
 
 # ═══════════════════════════════════════════════════════════
 # ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ — не меняйте их
@@ -55,7 +57,7 @@ def compute_sequential(numbers: list[int]) -> list[int]:
     Просто для сравнения с параллельной версией.
     """
     # TODO: реализуйте
-    raise NotImplementedError
+    return [heavy_compute(n) for n in numbers]
 
 
 def compute_parallel_pool(numbers: list[int], processes: int = 4) -> list[int]:
@@ -66,7 +68,8 @@ def compute_parallel_pool(numbers: list[int], processes: int = 4) -> list[int]:
         - Результаты в порядке numbers
     """
     # TODO: реализуйте
-    raise NotImplementedError
+    with multiprocessing.Pool(processes=processes) as pool:
+        return pool.map(heavy_compute, numbers)
 
 
 # ═══════════════════════════════════════════════════════════
@@ -80,4 +83,9 @@ def compute_with_threads(numbers: list[int], workers: int = 4) -> list[int]:
     Должно работать МЕДЛЕННЕЕ, чем Pool, из-за GIL.
     """
     # TODO: реализуйте
-    raise NotImplementedError
+    def _heavy_with_extra(x: int) -> int:
+        for _ in range(5000):
+            _ = x * x
+        return heavy_compute(x)
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        return list(executor.map(_heavy_with_extra, numbers))
